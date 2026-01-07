@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.pytest_cache/
+.mypy_cache/
+
+# Code editors
+.vscode/
+.idea/
+.DS_Store
+
+# Project specific
+*.db
+*.sqlite3
+data/export_instructions.md
+# Keep mock data for reference, but ignore real exports if named differently
+# data/*.json

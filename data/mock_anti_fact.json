@@ -1,0 +1,22 @@
+[
+    {
+        "thread_id": "test_antifact_1",
+        "messages": [
+            {
+                "role": "user",
+                "content": "I used to love VS Code but I stopped using it. It's too heavy now.",
+                "timestamp": 1700000000
+            },
+            {
+                "role": "assistant",
+                "content": "Oh, that's interesting. What are you using instead?",
+                "timestamp": 1700000010
+            },
+            {
+                "role": "user",
+                "content": "I switched to Neovim. I don't use VS Code anymore.",
+                "timestamp": 1700000020
+            }
+        ]
+    }
+]
