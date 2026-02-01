@@ -1,22 +1,24 @@
 import json
 import uuid
-from typing import List, Dict
+from typing import List, Dict, Optional
 from datetime import datetime
 
 # Assuming you put the Pydantic models in a file called models.py
 # from models import AtomicFact, FactCategory
 
 from .llm_client import LLMClient
+from .logger import logger
+
 
 class FactExtractor:
-    def __init__(self, llm_client: LLMClient = None):
+    def __init__(self, llm_client: Optional[LLMClient] = None):
         self.llm_client = llm_client or LLMClient()
 
     def extract_facts_from_thread(self, thread_summary: Dict) -> List[Dict]:
         """
         Takes a finalized thread summary object and distills it into facts.
         """
-        print(f"🕵️  Extracting facts from Thread: {thread_summary['thread_id']}")
+        logger.info(f"Extracting facts from Thread: {thread_summary['thread_id']}")
         
         # 1. Prepare the Prompt
         # We pass the Synopsis and Topics, as they contain the high-level context
@@ -32,6 +34,8 @@ class FactExtractor:
         # 3. Enrich and Validate
         validated_facts = []
         for f in raw_facts:
+            # Generate and cache embedding for efficient retrieval
+            embedding = self.llm_client.get_embedding(f["content"])
             # Add lineage tracking (Where did this fact come from?)
             fact_record = {
                 "id": str(uuid.uuid4()),
@@ -40,7 +44,8 @@ class FactExtractor:
                 "confidence": f["confidence"],
                 "source_thread_id": thread_summary['thread_id'],
                 "created_at": datetime.now().isoformat(),
-                "status": "active" # active, archived, deleted
+                "status": "active", # active, archived, deleted
+                "embedding": embedding
             }
             validated_facts.append(fact_record)
             
@@ -48,7 +53,7 @@ class FactExtractor:
 
     def _mock_llm_extraction(self, input_json: str) -> List[Dict]:
         # DEPRECATED: Use LLMClient
-        pass
+        return []
 
 # --- INTEGRATION TEST ---
 if __name__ == "__main__":
@@ -69,5 +74,5 @@ if __name__ == "__main__":
     new_facts = extractor.extract_facts_from_thread(mock_thread_summary)
 
     # 3. View Results
-    print(f"\n✅ EXTRACTED {len(new_facts)} NEW FACTS:")
+    logger.info(f"EXTRACTED {len(new_facts)} NEW FACTS:")
     print(json.dumps(new_facts, indent=2))

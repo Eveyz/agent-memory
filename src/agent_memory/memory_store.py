@@ -3,14 +3,31 @@ import sqlite3
 import uuid
 from datetime import datetime
 from typing import Dict, List, Optional
+from contextlib import contextmanager
+from .logger import logger
+
+
+@contextmanager
+def get_db_connection(db_path: str):
+    """Context manager for database connections with proper error handling."""
+    conn = sqlite3.connect(db_path)
+    try:
+        yield conn
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 
 class MemoryStore:
-    def __init__(self, db_path="memory_agent.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        from .config import get_config
+        self.db_path = db_path or get_config().database.path
         self._initialize_db()
 
     def _get_conn(self):
+        """Backward compatibility method. Consider using get_db_connection context manager instead."""
         return sqlite3.connect(self.db_path)
 
     def _initialize_db(self):
@@ -43,6 +60,7 @@ class MemoryStore:
             confidence REAL,
             source_thread_id TEXT,
             status TEXT DEFAULT 'active', -- 'active', 'deleted', 'archived'
+            embedding TEXT, -- JSON-encoded embedding vector
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(source_thread_id) REFERENCES threads(id)
         )
@@ -50,7 +68,7 @@ class MemoryStore:
 
         conn.commit()
         conn.close()
-        print(f"📦 Database initialized at {self.db_path}")
+        logger.info(f"Database initialized at {self.db_path}")
 
     # --- WRITE OPERATIONS ---
 
@@ -58,10 +76,8 @@ class MemoryStore:
         """
         Persists the output from Phase 1.
         """
-        conn = self._get_conn()
-        cursor = conn.cursor()
-
-        try:
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.cursor()
             cursor.execute(
                 """
                 INSERT INTO threads (id, user_id, synopsis, topics, meta, created_at)
@@ -77,11 +93,7 @@ class MemoryStore:
                 ),
             )
             conn.commit()
-            print(f"💾 Thread saved: {thread_data['thread_id']}")
-        except Exception as e:
-            print(f"❌ Error saving thread: {e}")
-        finally:
-            conn.close()
+            logger.info(f"Thread saved: {thread_data['thread_id']}")
 
     def save_facts(self, facts: List[Dict]):
         """
@@ -90,10 +102,8 @@ class MemoryStore:
         if not facts:
             return
 
-        conn = self._get_conn()
-        cursor = conn.cursor()
-
-        try:
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.cursor()
             for fact in facts:
                 # Ensure we have an ID
                 f_id = fact.get("id", str(uuid.uuid4()))
@@ -102,8 +112,8 @@ class MemoryStore:
 
                 cursor.execute(
                     """
-                    INSERT INTO facts (id, user_id, content, category, confidence, source_thread_id, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO facts (id, user_id, content, category, confidence, source_thread_id, status, embedding, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                     (
                         f_id,
@@ -113,15 +123,12 @@ class MemoryStore:
                         fact["confidence"],
                         fact["source_thread_id"],
                         "active",
+                        json.dumps(fact.get("embedding", [])),
                         fact["created_at"],
                     ),
                 )
             conn.commit()
-            print(f"💾 Saved {len(facts)} new facts.")
-        except Exception as e:
-            print(f"❌ Error saving facts: {e}")
-        finally:
-            conn.close()
+            logger.info(f"Saved {len(facts)} new facts.")
 
     # --- READ/UPDATE OPERATIONS ---
 
@@ -130,67 +137,52 @@ class MemoryStore:
         Retrieves the "Active Memory" for a user.
         This is what we will eventually feed into the Context Engine.
         """
-        conn = self._get_conn()
-        conn.row_factory = sqlite3.Row  # To access columns by name
-        cursor = conn.cursor()
-
-        cursor.execute(
-            """
-            SELECT id, content, category, confidence, created_at
-            FROM facts
-            WHERE user_id = ? AND status = 'active'
-            ORDER BY confidence DESC, created_at DESC
-        """,
-            (user_id,),
-        )
-
-        rows = cursor.fetchall()
-        conn.close()
-
-        return [dict(row) for row in rows]
+        with get_db_connection(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row  # To access columns by name
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, content, category, confidence, created_at, embedding
+                FROM facts
+                WHERE user_id = ? AND status = 'active'
+                ORDER BY confidence DESC, created_at DESC
+            """,
+                (user_id,),
+            )
+            rows = cursor.fetchall()
+            return [dict(row) for row in rows]
 
     def update_fact(self, fact_id: str, new_confidence: float):
         """
         Updates an existing fact's confidence and refreshes timestamp.
         """
-        conn = self._get_conn()
-        try:
+        with get_db_connection(self.db_path) as conn:
             conn.execute(
                 "UPDATE facts SET confidence = ?, created_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (new_confidence, fact_id)
             )
             conn.commit()
-            print(f"🔄 Updated fact {fact_id} (conf={new_confidence})")
-        except Exception as e:
-            print(f"❌ Error updating fact: {e}")
-        finally:
-            conn.close()
+            logger.info(f"Updated fact {fact_id} (conf={new_confidence})")
 
     def delete_fact(self, fact_id: str):
         """
         Soft delete. Never actually remove data, just hide it.
         """
-        conn = self._get_conn()
-        cursor = conn.cursor()
-        cursor.execute("UPDATE facts SET status = 'deleted' WHERE id = ?", (fact_id,))
-        conn.commit()
-        conn.close()
-        print(f"🗑️  Fact {fact_id} soft-deleted.")
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("UPDATE facts SET status = 'deleted' WHERE id = ?", (fact_id,))
+            conn.commit()
+            logger.info(f"Fact {fact_id} soft-deleted.")
 
     def clear_user_data(self, user_id: str):
         """
         Hard delete of all data for a user. Useful for testing/resetting.
         """
-        conn = self._get_conn()
-        try:
+        with get_db_connection(self.db_path) as conn:
             conn.execute("DELETE FROM facts WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM threads WHERE user_id = ?", (user_id,))
             conn.commit()
-            print(f"🧹 Cleared all data for {user_id}")
-        except Exception as e:
-            print(f"❌ Error clearing data: {e}")
-        finally:
-            conn.close()
+            logger.info(f"Cleared all data for {user_id}")
 
 
 # --- INTEGRATION TEST ---

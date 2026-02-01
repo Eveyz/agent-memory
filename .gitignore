@@ -27,6 +27,8 @@ coverage.xml
 # Project specific
 *.db
 *.sqlite3
+# Database files
+data/*.db
 data/export_instructions.md
 # Keep mock data for reference, but ignore real exports if named differently
 # data/*.json

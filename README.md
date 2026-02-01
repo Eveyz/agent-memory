@@ -25,7 +25,7 @@ Built to run 100% locally with [Ollama](https://ollama.com).
 
 1.  **Clone the repo**:
     ```bash
-    git clone https://github.com/yourusername/agent-memory.git
+    git clone https://github.com/your-username/agent-memory.git
     cd agent-memory
     ```
 

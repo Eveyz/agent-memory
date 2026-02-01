@@ -6,6 +6,8 @@ from .thread_manager import ThreadManager
 from .fact_extractor import FactExtractor
 from .fact_reconciler import FactReconciler
 from .memory_store import MemoryStore
+from .logger import logger
+
 
 class IngestionEngine:
     def __init__(self, user_id: str):
@@ -21,19 +23,19 @@ class IngestionEngine:
     def ingest_file(self, file_path: str, clear_db: bool = False):
         if clear_db:
              self.store.clear_user_data(self.user_id)
-             
-        print(f"📂 Loading chat history from {file_path}...")
+
+        logger.info(f"Loading chat history from {file_path}...")
         try:
             with open(file_path, "r") as f:
                 threads = json.load(f)
         except Exception as e:
-            print(f"❌ Error reading file: {e}")
+            logger.error(f"Error reading file: {e}")
             return
 
-        print(f"found {len(threads)} threads. Processing...")
-        
+        logger.info(f"found {len(threads)} threads. Processing...")
+
         for i, thread_data in enumerate(threads):
-            print(f"\n--- Processing Thread {i+1}/{len(threads)} ---")
+            logger.info(f"Processing Thread {i+1}/{len(threads)}")
             messages = thread_data.get("messages", [])
             
             # 1. Feed messages into ThreadManager
@@ -44,7 +46,7 @@ class IngestionEngine:
             # For ingestion, we want to bypass the buffer and just process the list.
             
             # A. Summarize
-            print(f"   Summarizing {len(messages)} messages...")
+            logger.info(f"Summarizing {len(messages)} messages...")
             summary_data = self.llm_client.summarize_thread(messages)
             
             # Construct Episodic Unit
@@ -63,16 +65,16 @@ class IngestionEngine:
             # Persist Thread
             # We access the store directly since ThreadManager usually does this internally
             self.store.save_thread(episodic_unit)
-            
+
             # B. Extract Facts
-            print("   Extracting facts...")
+            logger.info("Extracting facts...")
             raw_facts = self.extractor.extract_facts_from_thread(episodic_unit)
-            
+
             # C. Reconcile
-            print("   Reconciling memory...")
+            logger.info("Reconciling memory...")
             self.reconciler.reconcile(raw_facts, self.user_id)
-            
-        print("\n✅ Ingestion Complete!")
+
+        logger.info("Ingestion Complete!")
 
 if __name__ == "__main__":
     import sys

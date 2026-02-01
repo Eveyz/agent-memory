@@ -1,5 +1,5 @@
 import json
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 # --- PROMPT TEMPLATE ---
 RECONCILIATION_PROMPT = """
@@ -27,10 +27,12 @@ OUTPUT FORMAT (JSON List):
 ]
 """
 
-from llm_client import LLMClient
+from .llm_client import LLMClient
+from .logger import logger
+
 
 class FactReconciler:
-    def __init__(self, memory_store, llm_client: LLMClient = None):
+    def __init__(self, memory_store, llm_client: Optional[LLMClient] = None):
         self.store = memory_store
         self.llm_client = llm_client or LLMClient()
 
@@ -51,7 +53,7 @@ class FactReconciler:
         
         if not existing_facts:
             # Cold start: Just save everything
-            print("✨ No existing memory. Adding all new facts.")
+            logger.info("No existing memory. Adding all new facts.")
             self.store.save_facts(new_facts)
             return
 
@@ -60,8 +62,8 @@ class FactReconciler:
         existing_minified = [{"id": f["id"], "content": f["content"], "category": f["category"]} for f in existing_facts]
         new_minified = [{"content": f["content"], "category": f["category"], "confidence": f["confidence"]} for f in new_facts]
 
-        print(f"⚖️  Reconciling {len(new_facts)} new facts against {len(existing_facts)} existing...")
-        
+        logger.info(f"Reconciling {len(new_facts)} new facts against {len(existing_facts)} existing...")
+
         # 3. Call LLM
         plan = self.llm_client.reconcile_facts(existing_minified, new_minified)
         
@@ -93,10 +95,10 @@ class FactReconciler:
                 fact_obj = next((f for f in new_facts_map if f['content'] == op['new_fact']), None)
                 if fact_obj:
                     facts_to_add.append(fact_obj)
-                print(f"🔀 Replaced fact {op['target_id']}")
-                
+                logger.info(f"Replaced fact {op['target_id']}")
+
             elif op['action'] == 'IGNORE':
-                print(f"🚫 Ignored redundant fact: {op.get('reason')}")
+                logger.debug(f"Ignored redundant fact: {op.get('reason')}")
 
         # Batch insert new/replaced facts
         if facts_to_add:
@@ -104,11 +106,11 @@ class FactReconciler:
 
     def _mock_llm_reconciliation(self, existing, new_facts) -> List[Dict]:
         # DEPRECATED: Use LLMClient
-        pass
+        return []
 
 # --- INTEGRATION TEST ---
 if __name__ == "__main__":
-    from memory_store import MemoryStore # Import from Phase 3
+    from .memory_store import MemoryStore
     import uuid
     from datetime import datetime
 
@@ -152,11 +154,11 @@ if __name__ == "__main__":
     ]
 
     # 3. Run Reconciliation
-    print("\n--- Running Reconciliation ---")
+    logger.info("Running Reconciliation")
     reconciler.reconcile(incoming_facts, "user_123")
 
     # 4. Verify Final State
-    print("\n--- Final DB State ---")
+    logger.info("Final DB State")
     final_facts = db.get_user_facts("user_123")
     for f in final_facts:
         print(f"- {f['content']} (Conf: {f['confidence']})")
